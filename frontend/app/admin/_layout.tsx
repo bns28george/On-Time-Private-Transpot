@@ -16,21 +16,22 @@ export default function AdminLayout() {
     <Tabs
       screenOptions={{
         tabBarStyle: {
-          backgroundColor: '#16213e',
-          borderTopColor: '#0f3460',
+          backgroundColor: '#1a1a1a',
+          borderTopColor: '#333',
           height: 60,
           paddingBottom: 8,
           paddingTop: 8,
         },
-        tabBarActiveTintColor: '#4facfe',
-        tabBarInactiveTintColor: '#888',
+        tabBarActiveTintColor: '#c9a227',
+        tabBarInactiveTintColor: '#666',
         headerStyle: {
-          backgroundColor: '#1a1a2e',
+          backgroundColor: '#000',
         },
-        headerTintColor: '#fff',
+        headerTintColor: '#c9a227',
         headerTitleStyle: {
           fontWeight: 'bold',
         },
+        headerTitle: 'ON TIME PRIVATE TRANSPORT ADMIN',
       }}
     >
       <Tabs.Screen
