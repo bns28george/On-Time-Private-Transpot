@@ -59,11 +59,13 @@ export default function DriversScreen() {
     }
   };
 
-  useFocusEffect(
-    useCallback(() => {
+  const isFocused = useIsFocused();
+
+  useEffect(() => {
+    if (isFocused) {
       fetchDrivers();
-    }, [token])
-  );
+    }
+  }, [token, isFocused]);
 
   const onRefresh = () => {
     setRefreshing(true);
