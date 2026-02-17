@@ -76,6 +76,12 @@ class Stop(BaseModel):
     address: str
     order: int
 
+class Toll(BaseModel):
+    description: str
+    amount: float
+    added_by: str = "admin"  # admin or driver
+    added_at: datetime = Field(default_factory=datetime.utcnow)
+
 class TripCreate(BaseModel):
     pickup_address: str
     dropoff_address: str
@@ -86,6 +92,7 @@ class TripCreate(BaseModel):
     distance_miles: Optional[float] = None
     estimated_time_minutes: Optional[int] = None
     notes: Optional[str] = None
+    tolls: List[Toll] = []
 
 class TripUpdate(BaseModel):
     pickup_address: Optional[str] = None
@@ -98,6 +105,7 @@ class TripUpdate(BaseModel):
     estimated_time_minutes: Optional[int] = None
     notes: Optional[str] = None
     status: Optional[str] = None
+    tolls: Optional[List[Toll]] = None
 
 class Trip(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -110,10 +118,12 @@ class Trip(BaseModel):
     driver_earnings: float = 0.0
     distance_miles: Optional[float] = None
     estimated_time_minutes: Optional[int] = None
-    status: str = "pending"  # pending, assigned, accepted, in_progress, completed, cancelled
+    status: str = "pending"
     gps_start: Optional[GPSLocation] = None
     gps_end: Optional[GPSLocation] = None
     notes: Optional[str] = None
+    tolls: List[Toll] = []
+    total_tolls: float = 0.0
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 
@@ -123,6 +133,10 @@ class StatusUpdate(BaseModel):
 class GPSUpdate(BaseModel):
     latitude: float
     longitude: float
+
+class AddTollRequest(BaseModel):
+    description: str
+    amount: float
 
 # ============ HELPER FUNCTIONS ============
 
