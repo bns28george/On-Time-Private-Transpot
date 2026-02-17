@@ -74,13 +74,11 @@ export default function AdminTripsScreen() {
     }
   };
 
-  const isFocused = useIsFocused();
-
   useEffect(() => {
-    if (isFocused) {
+    if (token) {
       fetchTrips();
     }
-  }, [token, isFocused]);
+  }, [token]);
 
   const onRefresh = () => {
     setRefreshing(true);
