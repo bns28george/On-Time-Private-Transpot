@@ -436,11 +436,213 @@ async def record_gps_end(trip_id: str, gps_data: GPSUpdate, current_user: dict =
 
 @api_router.get("/")
 async def root():
-    return {"message": "RideShare API is running"}
+    return {"message": "On Time Private Transport API is running"}
 
 @api_router.get("/health")
 async def health_check():
     return {"status": "healthy", "timestamp": datetime.utcnow()}
+
+# ============ STATISTICS & REPORTS ============
+
+@api_router.get("/stats/overview")
+async def get_overview_stats(current_user: dict = Depends(get_admin_user)):
+    """Get overview statistics (admin only)"""
+    # Total trips by status
+    pipeline = [
+        {"$group": {"_id": "$status", "count": {"$sum": 1}, "total_earnings": {"$sum": "$driver_earnings"}}}
+    ]
+    status_stats = await db.trips.aggregate(pipeline).to_list(100)
+    
+    # Total drivers
+    total_drivers = await db.users.count_documents({"role": "driver"})
+    
+    # Total earnings
+    total_pipeline = [
+        {"$match": {"status": "completed"}},
+        {"$group": {"_id": None, "total": {"$sum": "$driver_earnings"}, "count": {"$sum": 1}, "total_miles": {"$sum": "$distance_miles"}}}
+    ]
+    total_stats = await db.trips.aggregate(total_pipeline).to_list(1)
+    
+    # Today's trips
+    today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_trips = await db.trips.count_documents({"pickup_time": {"$gte": today}})
+    
+    # This week's trips
+    week_start = today - timedelta(days=today.weekday())
+    week_trips = await db.trips.count_documents({"pickup_time": {"$gte": week_start}})
+    
+    return {
+        "status_breakdown": {s["_id"]: {"count": s["count"], "earnings": s["total_earnings"]} for s in status_stats},
+        "total_drivers": total_drivers,
+        "completed_stats": total_stats[0] if total_stats else {"total": 0, "count": 0, "total_miles": 0},
+        "today_trips": today_trips,
+        "week_trips": week_trips,
+    }
+
+@api_router.get("/stats/driver/{driver_id}")
+async def get_driver_stats(driver_id: str, current_user: dict = Depends(get_current_user)):
+    """Get statistics for a specific driver"""
+    # Check access - admin can see all, drivers can only see their own
+    if current_user["role"] != "admin" and current_user["id"] != driver_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Get driver info
+    driver = await db.users.find_one({"id": driver_id})
+    if not driver:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    
+    # Total completed trips and earnings
+    pipeline = [
+        {"$match": {"assigned_driver_id": driver_id, "status": "completed"}},
+        {"$group": {
+            "_id": None, 
+            "total_earnings": {"$sum": "$driver_earnings"},
+            "total_trips": {"$sum": 1},
+            "total_miles": {"$sum": "$distance_miles"}
+        }}
+    ]
+    stats = await db.trips.aggregate(pipeline).to_list(1)
+    
+    # Monthly breakdown
+    monthly_pipeline = [
+        {"$match": {"assigned_driver_id": driver_id, "status": "completed"}},
+        {"$group": {
+            "_id": {"year": {"$year": "$pickup_time"}, "month": {"$month": "$pickup_time"}},
+            "earnings": {"$sum": "$driver_earnings"},
+            "trips": {"$sum": 1}
+        }},
+        {"$sort": {"_id.year": -1, "_id.month": -1}},
+        {"$limit": 12}
+    ]
+    monthly = await db.trips.aggregate(monthly_pipeline).to_list(12)
+    
+    # Pending earnings (trips completed but not in a specific "paid" status - for future use)
+    pending_pipeline = [
+        {"$match": {"assigned_driver_id": driver_id, "status": {"$in": ["assigned", "accepted", "in_progress"]}}},
+        {"$group": {"_id": None, "pending_earnings": {"$sum": "$driver_earnings"}, "pending_trips": {"$sum": 1}}}
+    ]
+    pending = await db.trips.aggregate(pending_pipeline).to_list(1)
+    
+    return {
+        "driver_name": driver["name"],
+        "total_earnings": stats[0]["total_earnings"] if stats else 0,
+        "total_trips": stats[0]["total_trips"] if stats else 0,
+        "total_miles": stats[0]["total_miles"] if stats else 0,
+        "pending_earnings": pending[0]["pending_earnings"] if pending else 0,
+        "pending_trips": pending[0]["pending_trips"] if pending else 0,
+        "monthly_breakdown": [
+            {"year": m["_id"]["year"], "month": m["_id"]["month"], "earnings": m["earnings"], "trips": m["trips"]}
+            for m in monthly
+        ]
+    }
+
+@api_router.get("/trips/filter")
+async def filter_trips(
+    status: Optional[str] = None,
+    driver_id: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Filter trips by status, driver, and date range"""
+    query = {}
+    
+    # Drivers can only see their own trips
+    if current_user["role"] != "admin":
+        query["assigned_driver_id"] = current_user["id"]
+    elif driver_id:
+        query["assigned_driver_id"] = driver_id
+    
+    if status:
+        query["status"] = status
+    
+    if date_from:
+        try:
+            from_date = datetime.fromisoformat(date_from.replace('Z', '+00:00'))
+            query["pickup_time"] = {"$gte": from_date}
+        except:
+            pass
+    
+    if date_to:
+        try:
+            to_date = datetime.fromisoformat(date_to.replace('Z', '+00:00'))
+            if "pickup_time" in query:
+                query["pickup_time"]["$lte"] = to_date
+            else:
+                query["pickup_time"] = {"$lte": to_date}
+        except:
+            pass
+    
+    trips = await db.trips.find(query).sort("pickup_time", -1).to_list(1000)
+    return [Trip(**t) for t in trips]
+
+# ============ NOTIFICATIONS ============
+
+class Notification(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    title: str
+    body: str
+    data: Optional[dict] = None
+    read: bool = False
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+class NotificationCreate(BaseModel):
+    user_id: str
+    title: str
+    body: str
+    data: Optional[dict] = None
+
+@api_router.post("/notifications")
+async def create_notification(notif: NotificationCreate, current_user: dict = Depends(get_admin_user)):
+    """Create a notification for a user (admin only)"""
+    notif_dict = notif.dict()
+    notif_dict["id"] = str(uuid.uuid4())
+    notif_dict["read"] = False
+    notif_dict["created_at"] = datetime.utcnow()
+    
+    await db.notifications.insert_one(notif_dict)
+    return Notification(**notif_dict)
+
+@api_router.get("/notifications")
+async def get_notifications(current_user: dict = Depends(get_current_user)):
+    """Get notifications for current user"""
+    notifications = await db.notifications.find(
+        {"user_id": current_user["id"]}
+    ).sort("created_at", -1).to_list(100)
+    return [Notification(**n) for n in notifications]
+
+@api_router.put("/notifications/{notif_id}/read")
+async def mark_notification_read(notif_id: str, current_user: dict = Depends(get_current_user)):
+    """Mark a notification as read"""
+    result = await db.notifications.update_one(
+        {"id": notif_id, "user_id": current_user["id"]},
+        {"$set": {"read": True}}
+    )
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    return {"message": "Notification marked as read"}
+
+@api_router.get("/notifications/unread-count")
+async def get_unread_count(current_user: dict = Depends(get_current_user)):
+    """Get count of unread notifications"""
+    count = await db.notifications.count_documents({"user_id": current_user["id"], "read": False})
+    return {"unread_count": count}
+
+# ============ PUSH TOKEN MANAGEMENT ============
+
+class PushTokenCreate(BaseModel):
+    token: str
+    platform: str  # ios, android, web
+
+@api_router.post("/push-token")
+async def register_push_token(token_data: PushTokenCreate, current_user: dict = Depends(get_current_user)):
+    """Register push notification token for current user"""
+    await db.users.update_one(
+        {"id": current_user["id"]},
+        {"$set": {"push_token": token_data.token, "platform": token_data.platform}}
+    )
+    return {"message": "Push token registered"}
 
 # Include the router in the main app
 app.include_router(api_router)
