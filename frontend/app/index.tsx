@@ -194,9 +194,7 @@ export default function LoginScreen() {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Admin: admin / admin123</Text>
-        </View>
+        <View style={styles.footer} />
       </View>
     </KeyboardAvoidingView>
   );
