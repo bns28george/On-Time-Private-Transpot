@@ -69,13 +69,11 @@ export default function DriverTripsScreen() {
     }
   };
 
-  const isFocused = useIsFocused();
-
   useEffect(() => {
-    if (isFocused) {
+    if (token) {
       fetchTrips();
     }
-  }, [token, isFocused]);
+  }, [token]);
 
   const onRefresh = () => {
     setRefreshing(true);
