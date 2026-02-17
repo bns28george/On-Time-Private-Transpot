@@ -457,6 +457,84 @@ async def driver_remove_stop(trip_id: str, stop_order: int, current_user: dict =
     updated_trip = await db.trips.find_one({"id": trip_id})
     return Trip(**updated_trip)
 
+# ============ TOLL ENDPOINTS ============
+
+@api_router.post("/trips/{trip_id}/tolls", response_model=Trip)
+async def add_toll(trip_id: str, toll_data: AddTollRequest, current_user: dict = Depends(get_current_user)):
+    """Add a toll to a trip (admin or assigned driver)"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    # Check access
+    if current_user["role"] != "admin" and trip.get("assigned_driver_id") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Create toll entry
+    new_toll = {
+        "description": toll_data.description,
+        "amount": toll_data.amount,
+        "added_by": "admin" if current_user["role"] == "admin" else "driver",
+        "added_by_name": current_user["name"],
+        "added_at": datetime.utcnow().isoformat()
+    }
+    
+    # Get current tolls and add new one
+    current_tolls = trip.get("tolls", [])
+    current_tolls.append(new_toll)
+    
+    # Calculate total tolls
+    total_tolls = sum(t.get("amount", 0) for t in current_tolls)
+    
+    # Update trip
+    await db.trips.update_one(
+        {"id": trip_id},
+        {"$set": {
+            "tolls": current_tolls,
+            "total_tolls": total_tolls,
+            "updated_at": datetime.utcnow()
+        }}
+    )
+    
+    updated_trip = await db.trips.find_one({"id": trip_id})
+    return Trip(**updated_trip)
+
+@api_router.delete("/trips/{trip_id}/tolls/{toll_index}", response_model=Trip)
+async def remove_toll(trip_id: str, toll_index: int, current_user: dict = Depends(get_current_user)):
+    """Remove a toll from a trip"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    # Check access
+    if current_user["role"] != "admin" and trip.get("assigned_driver_id") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Get current tolls
+    current_tolls = trip.get("tolls", [])
+    
+    if toll_index < 0 or toll_index >= len(current_tolls):
+        raise HTTPException(status_code=400, detail="Invalid toll index")
+    
+    # Remove toll
+    current_tolls.pop(toll_index)
+    
+    # Recalculate total
+    total_tolls = sum(t.get("amount", 0) for t in current_tolls)
+    
+    # Update trip
+    await db.trips.update_one(
+        {"id": trip_id},
+        {"$set": {
+            "tolls": current_tolls,
+            "total_tolls": total_tolls,
+            "updated_at": datetime.utcnow()
+        }}
+    )
+    
+    updated_trip = await db.trips.find_one({"id": trip_id})
+    return Trip(**updated_trip)
+
 @api_router.put("/trips/{trip_id}/gps-start", response_model=Trip)
 async def record_gps_start(trip_id: str, gps_data: GPSUpdate, current_user: dict = Depends(get_current_user)):
     """Record GPS location at trip start"""
