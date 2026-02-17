@@ -61,6 +61,20 @@ export default function AdminLayout() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="trip/new"
+        options={{
+          href: null,
+          headerTitle: 'Nuevo Viaje',
+        }}
+      />
+      <Tabs.Screen
+        name="trip/[id]"
+        options={{
+          href: null,
+          headerTitle: 'Detalle del Viaje',
+        }}
+      />
     </Tabs>
   );
 }
