@@ -9,12 +9,81 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 
 const API_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+
+// Logo component that creates a gold circular design similar to your brand
+const Logo = () => (
+  <View style={logoStyles.container}>
+    <View style={logoStyles.outerRing}>
+      <View style={logoStyles.innerCircle}>
+        <Text style={logoStyles.initials}>GB</Text>
+        <Ionicons name="car-sport" size={24} color="#c9a227" style={logoStyles.carIcon} />
+      </View>
+    </View>
+    <View style={logoStyles.textContainer}>
+      <Text style={logoStyles.topText}>ON TIME PRIVATE</Text>
+      <Text style={logoStyles.bottomText}>TRANSPORTATION</Text>
+    </View>
+  </View>
+);
+
+const logoStyles = StyleSheet.create({
+  container: {
+    alignItems: 'center',
+    marginBottom: 32,
+  },
+  outerRing: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    borderWidth: 3,
+    borderColor: '#c9a227',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  innerCircle: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: 'rgba(201, 162, 39, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  initials: {
+    fontSize: 48,
+    fontWeight: 'bold',
+    color: '#c9a227',
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+  },
+  carIcon: {
+    position: 'absolute',
+    top: 20,
+    right: 15,
+  },
+  textContainer: {
+    alignItems: 'center',
+  },
+  topText: {
+    fontSize: 14,
+    color: '#c9a227',
+    letterSpacing: 3,
+    fontWeight: '600',
+  },
+  bottomText: {
+    fontSize: 14,
+    color: '#c9a227',
+    letterSpacing: 3,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+});
 
 export default function LoginScreen() {
   const [username, setUsername] = useState('');
@@ -66,7 +135,7 @@ export default function LoginScreen() {
   if (isLoading) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator size="large" color="#4facfe" />
+        <ActivityIndicator size="large" color="#c9a227" />
       </View>
     );
   }
@@ -77,21 +146,15 @@ export default function LoginScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <View style={styles.content}>
-        <View style={styles.logoContainer}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="car-sport" size={60} color="#4facfe" />
-          </View>
-          <Text style={styles.title}>RideShare</Text>
-          <Text style={styles.subtitle}>Gestión de Viajes</Text>
-        </View>
+        <Logo />
 
         <View style={styles.form}>
           <View style={styles.inputContainer}>
-            <Ionicons name="person" size={20} color="#888" style={styles.inputIcon} />
+            <Ionicons name="person" size={20} color="#c9a227" style={styles.inputIcon} />
             <TextInput
               style={styles.input}
               placeholder="Usuario"
-              placeholderTextColor="#888"
+              placeholderTextColor="#666"
               value={username}
               onChangeText={setUsername}
               autoCapitalize="none"
@@ -100,11 +163,11 @@ export default function LoginScreen() {
           </View>
 
           <View style={styles.inputContainer}>
-            <Ionicons name="lock-closed" size={20} color="#888" style={styles.inputIcon} />
+            <Ionicons name="lock-closed" size={20} color="#c9a227" style={styles.inputIcon} />
             <TextInput
               style={styles.input}
               placeholder="Contraseña"
-              placeholderTextColor="#888"
+              placeholderTextColor="#666"
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
@@ -113,7 +176,7 @@ export default function LoginScreen() {
               <Ionicons
                 name={showPassword ? 'eye-off' : 'eye'}
                 size={20}
-                color="#888"
+                color="#c9a227"
               />
             </TouchableOpacity>
           </View>
@@ -124,7 +187,7 @@ export default function LoginScreen() {
             disabled={isLoggingIn}
           >
             {isLoggingIn ? (
-              <ActivityIndicator color="#fff" />
+              <ActivityIndicator color="#000" />
             ) : (
               <Text style={styles.loginButtonText}>Iniciar Sesión</Text>
             )}
@@ -142,35 +205,12 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#000',
   },
   content: {
     flex: 1,
     justifyContent: 'center',
     padding: 24,
-  },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: 48,
-  },
-  iconCircle: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(79, 172, 254, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#888',
   },
   form: {
     gap: 16,
@@ -178,10 +218,12 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#16213e',
+    backgroundColor: '#1a1a1a',
     borderRadius: 12,
     paddingHorizontal: 16,
     height: 56,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   inputIcon: {
     marginRight: 12,
@@ -192,7 +234,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   loginButton: {
-    backgroundColor: '#4facfe',
+    backgroundColor: '#c9a227',
     height: 56,
     borderRadius: 12,
     justifyContent: 'center',
@@ -203,16 +245,16 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   loginButtonText: {
-    color: '#fff',
+    color: '#000',
     fontSize: 18,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   footer: {
     marginTop: 32,
     alignItems: 'center',
   },
   footerText: {
-    color: '#666',
+    color: '#555',
     fontSize: 12,
   },
 });
