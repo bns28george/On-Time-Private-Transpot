@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +7,11 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 import uuid
-from datetime import datetime
-
+from datetime import datetime, timedelta
+from passlib.context import CryptContext
+from jose import JWTError, jwt
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -19,38 +21,426 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
+# Security
+SECRET_KEY = "rideshare-secret-key-change-in-production"
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_DAYS = 30
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+security = HTTPBearer()
+
+# Create the main app
 app = FastAPI()
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# ============ MODELS ============
 
-# Define Models
-class StatusCheck(BaseModel):
+class UserBase(BaseModel):
+    username: str
+    name: str
+    phone: Optional[str] = None
+    role: str = "driver"  # admin or driver
+
+class UserCreate(UserBase):
+    password: str
+
+class User(UserBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+class UserResponse(BaseModel):
+    id: str
+    username: str
+    name: str
+    phone: Optional[str]
+    role: str
+    created_at: datetime
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+    user: UserResponse
+
+class GPSLocation(BaseModel):
+    latitude: float
+    longitude: float
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class Stop(BaseModel):
+    address: str
+    order: int
 
-# Add your routes to the router instead of directly to app
+class TripCreate(BaseModel):
+    pickup_address: str
+    dropoff_address: str
+    stops: List[Stop] = []
+    pickup_time: datetime
+    assigned_driver_id: Optional[str] = None
+    driver_earnings: float = 0.0
+    distance_miles: Optional[float] = None
+    estimated_time_minutes: Optional[int] = None
+    notes: Optional[str] = None
+
+class TripUpdate(BaseModel):
+    pickup_address: Optional[str] = None
+    dropoff_address: Optional[str] = None
+    stops: Optional[List[Stop]] = None
+    pickup_time: Optional[datetime] = None
+    assigned_driver_id: Optional[str] = None
+    driver_earnings: Optional[float] = None
+    distance_miles: Optional[float] = None
+    estimated_time_minutes: Optional[int] = None
+    notes: Optional[str] = None
+    status: Optional[str] = None
+
+class Trip(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    pickup_address: str
+    dropoff_address: str
+    stops: List[Stop] = []
+    pickup_time: datetime
+    assigned_driver_id: Optional[str] = None
+    driver_name: Optional[str] = None
+    driver_earnings: float = 0.0
+    distance_miles: Optional[float] = None
+    estimated_time_minutes: Optional[int] = None
+    status: str = "pending"  # pending, assigned, accepted, in_progress, completed, cancelled
+    gps_start: Optional[GPSLocation] = None
+    gps_end: Optional[GPSLocation] = None
+    notes: Optional[str] = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+class StatusUpdate(BaseModel):
+    status: str
+
+class GPSUpdate(BaseModel):
+    latitude: float
+    longitude: float
+
+# ============ HELPER FUNCTIONS ============
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
+
+def get_password_hash(password: str) -> str:
+    return pwd_context.hash(password)
+
+def create_access_token(data: dict) -> str:
+    to_encode = data.copy()
+    expire = datetime.utcnow() + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(status_code=401, detail="Invalid token")
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    
+    user = await db.users.find_one({"id": user_id})
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    return user
+
+async def get_admin_user(current_user: dict = Depends(get_current_user)) -> dict:
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return current_user
+
+# ============ AUTH ROUTES ============
+
+@api_router.post("/auth/register", response_model=UserResponse)
+async def register_user(user_data: UserCreate, current_user: dict = Depends(get_admin_user)):
+    """Register a new user (admin only)"""
+    # Check if username exists
+    existing = await db.users.find_one({"username": user_data.username})
+    if existing:
+        raise HTTPException(status_code=400, detail="Username already exists")
+    
+    # Create user
+    user_dict = user_data.dict()
+    user_dict["password"] = get_password_hash(user_dict["password"])
+    user_dict["id"] = str(uuid.uuid4())
+    user_dict["created_at"] = datetime.utcnow()
+    
+    await db.users.insert_one(user_dict)
+    
+    return UserResponse(
+        id=user_dict["id"],
+        username=user_dict["username"],
+        name=user_dict["name"],
+        phone=user_dict.get("phone"),
+        role=user_dict["role"],
+        created_at=user_dict["created_at"]
+    )
+
+@api_router.post("/auth/login", response_model=TokenResponse)
+async def login(login_data: LoginRequest):
+    """Login and get access token"""
+    user = await db.users.find_one({"username": login_data.username})
+    if not user or not verify_password(login_data.password, user["password"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    access_token = create_access_token(data={"sub": user["id"]})
+    
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse(
+            id=user["id"],
+            username=user["username"],
+            name=user["name"],
+            phone=user.get("phone"),
+            role=user["role"],
+            created_at=user["created_at"]
+        )
+    )
+
+@api_router.get("/auth/me", response_model=UserResponse)
+async def get_me(current_user: dict = Depends(get_current_user)):
+    """Get current user info"""
+    return UserResponse(
+        id=current_user["id"],
+        username=current_user["username"],
+        name=current_user["name"],
+        phone=current_user.get("phone"),
+        role=current_user["role"],
+        created_at=current_user["created_at"]
+    )
+
+# ============ SEED ADMIN ============
+
+@api_router.post("/auth/seed-admin")
+async def seed_admin():
+    """Create initial admin user if none exists"""
+    existing = await db.users.find_one({"role": "admin"})
+    if existing:
+        return {"message": "Admin already exists", "username": existing["username"]}
+    
+    admin_dict = {
+        "id": str(uuid.uuid4()),
+        "username": "admin",
+        "password": get_password_hash("admin123"),
+        "name": "Administrador",
+        "phone": "",
+        "role": "admin",
+        "created_at": datetime.utcnow()
+    }
+    
+    await db.users.insert_one(admin_dict)
+    return {"message": "Admin created", "username": "admin", "password": "admin123"}
+
+# ============ DRIVER ROUTES ============
+
+@api_router.get("/drivers", response_model=List[UserResponse])
+async def get_drivers(current_user: dict = Depends(get_admin_user)):
+    """Get all drivers (admin only)"""
+    drivers = await db.users.find({"role": "driver"}).to_list(1000)
+    return [UserResponse(
+        id=d["id"],
+        username=d["username"],
+        name=d["name"],
+        phone=d.get("phone"),
+        role=d["role"],
+        created_at=d["created_at"]
+    ) for d in drivers]
+
+@api_router.delete("/drivers/{driver_id}")
+async def delete_driver(driver_id: str, current_user: dict = Depends(get_admin_user)):
+    """Delete a driver (admin only)"""
+    result = await db.users.delete_one({"id": driver_id, "role": "driver"})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    return {"message": "Driver deleted"}
+
+# ============ TRIP ROUTES ============
+
+@api_router.post("/trips", response_model=Trip)
+async def create_trip(trip_data: TripCreate, current_user: dict = Depends(get_admin_user)):
+    """Create a new trip (admin only)"""
+    trip_dict = trip_data.dict()
+    trip_dict["id"] = str(uuid.uuid4())
+    trip_dict["status"] = "pending" if not trip_data.assigned_driver_id else "assigned"
+    trip_dict["gps_start"] = None
+    trip_dict["gps_end"] = None
+    trip_dict["created_at"] = datetime.utcnow()
+    trip_dict["updated_at"] = datetime.utcnow()
+    
+    # Get driver name if assigned
+    if trip_data.assigned_driver_id:
+        driver = await db.users.find_one({"id": trip_data.assigned_driver_id})
+        trip_dict["driver_name"] = driver["name"] if driver else None
+    else:
+        trip_dict["driver_name"] = None
+    
+    # Convert stops to dict format
+    trip_dict["stops"] = [s.dict() if hasattr(s, 'dict') else s for s in trip_dict.get("stops", [])]
+    
+    await db.trips.insert_one(trip_dict)
+    return Trip(**trip_dict)
+
+@api_router.get("/trips", response_model=List[Trip])
+async def get_trips(current_user: dict = Depends(get_current_user)):
+    """Get trips - admin sees all, drivers see only assigned"""
+    if current_user["role"] == "admin":
+        trips = await db.trips.find().sort("pickup_time", -1).to_list(1000)
+    else:
+        trips = await db.trips.find({"assigned_driver_id": current_user["id"]}).sort("pickup_time", -1).to_list(1000)
+    
+    return [Trip(**t) for t in trips]
+
+@api_router.get("/trips/{trip_id}", response_model=Trip)
+async def get_trip(trip_id: str, current_user: dict = Depends(get_current_user)):
+    """Get a specific trip"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    # Check access
+    if current_user["role"] != "admin" and trip.get("assigned_driver_id") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    return Trip(**trip)
+
+@api_router.put("/trips/{trip_id}", response_model=Trip)
+async def update_trip(trip_id: str, trip_data: TripUpdate, current_user: dict = Depends(get_admin_user)):
+    """Update a trip (admin only)"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    update_dict = {k: v for k, v in trip_data.dict().items() if v is not None}
+    update_dict["updated_at"] = datetime.utcnow()
+    
+    # Convert stops to dict format if present
+    if "stops" in update_dict:
+        update_dict["stops"] = [s.dict() if hasattr(s, 'dict') else s for s in update_dict["stops"]]
+    
+    # Update driver name if driver changed
+    if "assigned_driver_id" in update_dict:
+        if update_dict["assigned_driver_id"]:
+            driver = await db.users.find_one({"id": update_dict["assigned_driver_id"]})
+            update_dict["driver_name"] = driver["name"] if driver else None
+            if trip["status"] == "pending":
+                update_dict["status"] = "assigned"
+        else:
+            update_dict["driver_name"] = None
+    
+    await db.trips.update_one({"id": trip_id}, {"$set": update_dict})
+    
+    updated_trip = await db.trips.find_one({"id": trip_id})
+    return Trip(**updated_trip)
+
+@api_router.delete("/trips/{trip_id}")
+async def delete_trip(trip_id: str, current_user: dict = Depends(get_admin_user)):
+    """Delete a trip (admin only)"""
+    result = await db.trips.delete_one({"id": trip_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return {"message": "Trip deleted"}
+
+@api_router.put("/trips/{trip_id}/status", response_model=Trip)
+async def update_trip_status(trip_id: str, status_data: StatusUpdate, current_user: dict = Depends(get_current_user)):
+    """Update trip status (driver can update their assigned trips)"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    # Check access
+    if current_user["role"] != "admin" and trip.get("assigned_driver_id") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    valid_statuses = ["pending", "assigned", "accepted", "in_progress", "completed", "cancelled"]
+    if status_data.status not in valid_statuses:
+        raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
+    
+    await db.trips.update_one(
+        {"id": trip_id},
+        {"$set": {"status": status_data.status, "updated_at": datetime.utcnow()}}
+    )
+    
+    updated_trip = await db.trips.find_one({"id": trip_id})
+    return Trip(**updated_trip)
+
+@api_router.put("/trips/{trip_id}/gps-start", response_model=Trip)
+async def record_gps_start(trip_id: str, gps_data: GPSUpdate, current_user: dict = Depends(get_current_user)):
+    """Record GPS location at trip start"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    # Check access
+    if current_user["role"] != "admin" and trip.get("assigned_driver_id") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    gps_location = {
+        "latitude": gps_data.latitude,
+        "longitude": gps_data.longitude,
+        "timestamp": datetime.utcnow()
+    }
+    
+    await db.trips.update_one(
+        {"id": trip_id},
+        {"$set": {
+            "gps_start": gps_location,
+            "status": "in_progress",
+            "updated_at": datetime.utcnow()
+        }}
+    )
+    
+    updated_trip = await db.trips.find_one({"id": trip_id})
+    return Trip(**updated_trip)
+
+@api_router.put("/trips/{trip_id}/gps-end", response_model=Trip)
+async def record_gps_end(trip_id: str, gps_data: GPSUpdate, current_user: dict = Depends(get_current_user)):
+    """Record GPS location at trip end"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    # Check access
+    if current_user["role"] != "admin" and trip.get("assigned_driver_id") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    gps_location = {
+        "latitude": gps_data.latitude,
+        "longitude": gps_data.longitude,
+        "timestamp": datetime.utcnow()
+    }
+    
+    await db.trips.update_one(
+        {"id": trip_id},
+        {"$set": {
+            "gps_end": gps_location,
+            "status": "completed",
+            "updated_at": datetime.utcnow()
+        }}
+    )
+    
+    updated_trip = await db.trips.find_one({"id": trip_id})
+    return Trip(**updated_trip)
+
+# ============ HEALTH CHECK ============
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "RideShare API is running"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
-
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
+@api_router.get("/health")
+async def health_check():
+    return {"status": "healthy", "timestamp": datetime.utcnow()}
 
 # Include the router in the main app
 app.include_router(api_router)
