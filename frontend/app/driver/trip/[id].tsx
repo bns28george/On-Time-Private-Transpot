@@ -9,6 +9,9 @@ import {
   ActivityIndicator,
   Linking,
   Platform,
+  Modal,
+  TextInput,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,11 +20,17 @@ import * as Location from 'expo-location';
 
 const API_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
+interface Stop {
+  address: string;
+  order: number;
+  added_by_driver?: boolean;
+}
+
 interface Trip {
   id: string;
   pickup_address: string;
   dropoff_address: string;
-  stops: { address: string; order: number }[];
+  stops: Stop[];
   pickup_time: string;
   driver_earnings: number;
   distance_miles: number | null;
@@ -55,6 +64,9 @@ export default function DriverTripDetailScreen() {
   const [trip, setTrip] = useState<Trip | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [showAddStopModal, setShowAddStopModal] = useState(false);
+  const [newStopAddress, setNewStopAddress] = useState('');
+  const [isAddingStop, setIsAddingStop] = useState(false);
   const { token } = useAuth();
   const router = useRouter();
 
@@ -97,11 +109,9 @@ export default function DriverTripDetailScreen() {
       if (canOpen) {
         await Linking.openURL(wazeUrl);
       } else {
-        // Fallback to Google Maps
         await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`);
       }
     } catch (error) {
-      // Fallback for web
       await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`);
     }
   };
@@ -132,6 +142,71 @@ export default function DriverTripDetailScreen() {
       Alert.alert('Error', 'No se pudo obtener la ubicación');
       return null;
     }
+  };
+
+  const addStop = async () => {
+    if (!newStopAddress.trim()) {
+      Alert.alert('Error', 'Por favor ingresa una dirección para la parada');
+      return;
+    }
+
+    setIsAddingStop(true);
+    try {
+      const response = await fetch(`${API_URL}/api/trips/${id}/add-stop`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ address: newStopAddress.trim() }),
+      });
+
+      if (response.ok) {
+        const updatedTrip = await response.json();
+        setTrip(updatedTrip);
+        setShowAddStopModal(false);
+        setNewStopAddress('');
+        Alert.alert('Éxito', 'Parada agregada correctamente');
+      } else {
+        const error = await response.json();
+        Alert.alert('Error', error.detail || 'No se pudo agregar la parada');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Error de conexión');
+    } finally {
+      setIsAddingStop(false);
+    }
+  };
+
+  const removeStop = async (stopOrder: number) => {
+    Alert.alert(
+      'Eliminar Parada',
+      '¿Estás seguro de que deseas eliminar esta parada?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const response = await fetch(`${API_URL}/api/trips/${id}/stops/${stopOrder}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` },
+              });
+
+              if (response.ok) {
+                const updatedTrip = await response.json();
+                setTrip(updatedTrip);
+              } else {
+                Alert.alert('Error', 'No se pudo eliminar la parada');
+              }
+            } catch (error) {
+              Alert.alert('Error', 'Error de conexión');
+            }
+          },
+        },
+      ]
+    );
   };
 
   const acceptTrip = async () => {
@@ -241,7 +316,7 @@ export default function DriverTripDetailScreen() {
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#4facfe" />
+        <ActivityIndicator size="large" color="#c9a227" />
       </View>
     );
   }
@@ -254,11 +329,13 @@ export default function DriverTripDetailScreen() {
     );
   }
 
+  const canAddStops = !['completed', 'cancelled'].includes(trip.status);
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#fff" />
+          <Ionicons name="arrow-back" size={24} color="#c9a227" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Detalle del Viaje</Text>
         <View style={{ width: 24 }} />
@@ -278,7 +355,17 @@ export default function DriverTripDetailScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Ruta del Viaje</Text>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Ruta del Viaje</Text>
+            {canAddStops && (
+              <TouchableOpacity
+                style={styles.addStopHeaderButton}
+                onPress={() => setShowAddStopModal(true)}
+              >
+                <Ionicons name="add-circle" size={24} color="#c9a227" />
+              </TouchableOpacity>
+            )}
+          </View>
 
           <View style={styles.addressCard}>
             <View style={styles.addressIcon}>
@@ -314,7 +401,19 @@ export default function DriverTripDetailScreen() {
                   <Ionicons name="ellipse" size={16} color="#f39c12" />
                 </View>
                 <View style={styles.addressContent}>
-                  <Text style={styles.addressLabel}>Parada {stop.order}</Text>
+                  <View style={styles.stopHeader}>
+                    <Text style={styles.addressLabel}>
+                      Parada {stop.order}
+                      {stop.added_by_driver && (
+                        <Text style={styles.addedByDriver}> (Agregada)</Text>
+                      )}
+                    </Text>
+                    {canAddStops && (
+                      <TouchableOpacity onPress={() => removeStop(stop.order)}>
+                        <Ionicons name="trash-outline" size={18} color="#e74c3c" />
+                      </TouchableOpacity>
+                    )}
+                  </View>
                   <Text style={styles.addressText}>{stop.address}</Text>
                 </View>
               </View>
@@ -336,6 +435,17 @@ export default function DriverTripDetailScreen() {
               </View>
             </React.Fragment>
           ))}
+
+          {/* Add Stop Button */}
+          {canAddStops && (
+            <TouchableOpacity
+              style={styles.addStopButton}
+              onPress={() => setShowAddStopModal(true)}
+            >
+              <Ionicons name="add-circle-outline" size={22} color="#c9a227" />
+              <Text style={styles.addStopButtonText}>Agregar Parada</Text>
+            </TouchableOpacity>
+          )}
 
           <View style={styles.addressCard}>
             <View style={styles.addressIcon}>
@@ -370,14 +480,14 @@ export default function DriverTripDetailScreen() {
 
           <View style={styles.infoGrid}>
             <View style={styles.infoItem}>
-              <Ionicons name="time" size={22} color="#4facfe" />
+              <Ionicons name="time" size={22} color="#c9a227" />
               <Text style={styles.infoLabel}>Hora de Recogida</Text>
               <Text style={styles.infoValue}>{formatDateTime(trip.pickup_time)}</Text>
             </View>
 
             {trip.distance_miles && (
               <View style={styles.infoItem}>
-                <Ionicons name="speedometer" size={22} color="#4facfe" />
+                <Ionicons name="speedometer" size={22} color="#c9a227" />
                 <Text style={styles.infoLabel}>Distancia</Text>
                 <Text style={styles.infoValue}>{trip.distance_miles} millas</Text>
               </View>
@@ -385,7 +495,7 @@ export default function DriverTripDetailScreen() {
 
             {trip.estimated_time_minutes && (
               <View style={styles.infoItem}>
-                <Ionicons name="hourglass" size={22} color="#4facfe" />
+                <Ionicons name="hourglass" size={22} color="#c9a227" />
                 <Text style={styles.infoLabel}>Tiempo Estimado</Text>
                 <Text style={styles.infoValue}>{trip.estimated_time_minutes} min</Text>
               </View>
@@ -461,6 +571,54 @@ export default function DriverTripDetailScreen() {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      {/* Add Stop Modal */}
+      <Modal
+        visible={showAddStopModal}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setShowAddStopModal(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Agregar Parada</Text>
+              <TouchableOpacity onPress={() => setShowAddStopModal(false)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalLabel}>Dirección de la parada</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Ej: 123 Main St, Miami FL"
+              placeholderTextColor="#666"
+              value={newStopAddress}
+              onChangeText={setNewStopAddress}
+              multiline
+              autoFocus
+            />
+
+            <TouchableOpacity
+              style={[styles.modalButton, isAddingStop && styles.modalButtonDisabled]}
+              onPress={addStop}
+              disabled={isAddingStop}
+            >
+              {isAddingStop ? (
+                <ActivityIndicator color="#000" />
+              ) : (
+                <>
+                  <Ionicons name="add-circle" size={22} color="#000" />
+                  <Text style={styles.modalButtonText}>Agregar Parada</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -468,13 +626,13 @@ export default function DriverTripDetailScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#000',
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#000',
   },
   errorText: {
     color: '#e74c3c',
@@ -487,10 +645,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 60,
     paddingBottom: 16,
-    backgroundColor: '#16213e',
+    backgroundColor: '#1a1a1a',
   },
   headerTitle: {
-    color: '#fff',
+    color: '#c9a227',
     fontSize: 18,
     fontWeight: 'bold',
   },
@@ -515,28 +673,38 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   earningsText: {
-    color: '#27ae60',
+    color: '#c9a227',
     fontSize: 32,
     fontWeight: 'bold',
   },
   section: {
     marginBottom: 24,
   },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
   sectionTitle: {
-    color: '#4facfe',
+    color: '#c9a227',
     fontSize: 14,
     fontWeight: '600',
-    marginBottom: 12,
     textTransform: 'uppercase',
     letterSpacing: 1,
+  },
+  addStopHeaderButton: {
+    padding: 4,
   },
   addressCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#16213e',
+    backgroundColor: '#1a1a1a',
     borderRadius: 12,
     padding: 16,
     marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   addressIcon: {
     width: 40,
@@ -548,10 +716,19 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: 8,
   },
+  stopHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   addressLabel: {
     color: '#888',
     fontSize: 12,
     marginBottom: 4,
+  },
+  addedByDriver: {
+    color: '#c9a227',
+    fontStyle: 'italic',
   },
   addressText: {
     color: '#fff',
@@ -580,16 +757,36 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
   },
+  addStopButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(201, 162, 39, 0.1)',
+    borderRadius: 12,
+    padding: 16,
+    marginVertical: 12,
+    borderWidth: 1,
+    borderColor: '#c9a227',
+    borderStyle: 'dashed',
+    gap: 8,
+  },
+  addStopButtonText: {
+    color: '#c9a227',
+    fontSize: 15,
+    fontWeight: '600',
+  },
   infoGrid: {
     gap: 12,
   },
   infoItem: {
-    backgroundColor: '#16213e',
+    backgroundColor: '#1a1a1a',
     borderRadius: 12,
     padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   infoLabel: {
     color: '#888',
@@ -602,10 +799,12 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   notesCard: {
-    backgroundColor: '#16213e',
+    backgroundColor: '#1a1a1a',
     borderRadius: 12,
     padding: 16,
     marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   notesLabel: {
     color: '#888',
@@ -649,10 +848,69 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginTop: 16,
     gap: 12,
+    borderWidth: 1,
+    borderColor: '#27ae60',
   },
   completedText: {
     color: '#27ae60',
     fontSize: 18,
+    fontWeight: '600',
+  },
+  // Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#1a1a1a',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  modalTitle: {
+    color: '#c9a227',
+    fontSize: 20,
+    fontWeight: 'bold',
+  },
+  modalLabel: {
+    color: '#888',
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  modalInput: {
+    backgroundColor: '#000',
+    borderRadius: 12,
+    padding: 16,
+    color: '#fff',
+    fontSize: 16,
+    borderWidth: 1,
+    borderColor: '#333',
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  modalButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#c9a227',
+    borderRadius: 12,
+    padding: 16,
+    marginTop: 16,
+    gap: 8,
+  },
+  modalButtonDisabled: {
+    opacity: 0.7,
+  },
+  modalButtonText: {
+    color: '#000',
+    fontSize: 16,
     fontWeight: '600',
   },
 });
