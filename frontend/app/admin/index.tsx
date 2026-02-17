@@ -151,7 +151,7 @@ export default function AdminTripsScreen() {
         </View>
         {item.stops.length > 0 && (
           <View style={styles.stopsIndicator}>
-            <Ionicons name="ellipsis-vertical" size={14} color="#888" />
+            <Ionicons name="ellipsis-vertical" size={14} color="#666" />
             <Text style={styles.stopsText}>{item.stops.length} parada(s)</Text>
           </View>
         )}
@@ -165,11 +165,11 @@ export default function AdminTripsScreen() {
 
       <View style={styles.tripInfo}>
         <View style={styles.infoItem}>
-          <Ionicons name="time" size={16} color="#4facfe" />
+          <Ionicons name="time" size={16} color="#c9a227" />
           <Text style={styles.infoText}>{formatDate(item.pickup_time)}</Text>
         </View>
         <View style={styles.infoItem}>
-          <Ionicons name="person" size={16} color="#4facfe" />
+          <Ionicons name="person" size={16} color="#c9a227" />
           <Text style={styles.infoText}>{item.driver_name || 'Sin asignar'}</Text>
         </View>
       </View>
@@ -192,7 +192,7 @@ export default function AdminTripsScreen() {
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#4facfe" />
+        <ActivityIndicator size="large" color="#c9a227" />
       </View>
     );
   }
@@ -205,11 +205,11 @@ export default function AdminTripsScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#4facfe" />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#c9a227" />
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Ionicons name="car-outline" size={64} color="#888" />
+            <Ionicons name="car-outline" size={64} color="#666" />
             <Text style={styles.emptyText}>No hay viajes programados</Text>
           </View>
         }
@@ -218,7 +218,7 @@ export default function AdminTripsScreen() {
         style={styles.fab}
         onPress={() => router.push('/admin/trip/new')}
       >
-        <Ionicons name="add" size={28} color="#fff" />
+        <Ionicons name="add" size={28} color="#000" />
       </TouchableOpacity>
     </View>
   );
@@ -227,23 +227,25 @@ export default function AdminTripsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#000',
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#000',
   },
   listContent: {
     padding: 16,
     paddingBottom: 100,
   },
   tripCard: {
-    backgroundColor: '#16213e',
+    backgroundColor: '#1a1a1a',
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   tripHeader: {
     flexDirection: 'row',
@@ -282,7 +284,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   stopsText: {
-    color: '#888',
+    color: '#666',
     fontSize: 12,
   },
   tripInfo: {
@@ -291,7 +293,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: '#0f3460',
+    borderTopColor: '#333',
   },
   infoItem: {
     flexDirection: 'row',
@@ -299,7 +301,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   infoText: {
-    color: '#aaa',
+    color: '#999',
     fontSize: 13,
   },
   tripFooter: {
@@ -308,12 +310,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   earningsText: {
-    color: '#27ae60',
+    color: '#c9a227',
     fontSize: 18,
     fontWeight: 'bold',
   },
   distanceText: {
-    color: '#888',
+    color: '#666',
     fontSize: 14,
   },
   gpsIndicator: {
@@ -332,7 +334,7 @@ const styles = StyleSheet.create({
     paddingTop: 100,
   },
   emptyText: {
-    color: '#888',
+    color: '#666',
     fontSize: 16,
     marginTop: 16,
   },
@@ -343,13 +345,9 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#4facfe',
+    backgroundColor: '#c9a227',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#4facfe',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
     elevation: 8,
   },
 });
