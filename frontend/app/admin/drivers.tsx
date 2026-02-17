@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
-import { useIsFocused } from '@react-navigation/native';
 
 const API_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
