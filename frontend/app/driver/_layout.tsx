@@ -52,6 +52,13 @@ export default function DriverLayout() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="trip/[id]"
+        options={{
+          href: null,
+          headerTitle: 'Detalle del Viaje',
+        }}
+      />
     </Tabs>
   );
 }
