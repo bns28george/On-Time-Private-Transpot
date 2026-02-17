@@ -506,14 +506,7 @@ export default function DriverTripDetailScreen() {
 
         {/* Tolls Section */}
         <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Peajes</Text>
-            {canModify && (
-              <TouchableOpacity onPress={() => setShowAddTollModal(true)}>
-                <Ionicons name="add-circle" size={24} color="#c9a227" />
-              </TouchableOpacity>
-            )}
-          </View>
+          <Text style={styles.sectionTitle}>Peajes</Text>
 
           {trip.tolls && trip.tolls.length > 0 ? (
             <>
