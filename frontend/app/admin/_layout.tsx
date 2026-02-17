@@ -31,7 +31,7 @@ export default function AdminLayout() {
         headerTitleStyle: {
           fontWeight: 'bold',
         },
-        headerTitle: 'ON TIME PRIVATE TRANSPORT ADMIN',
+        headerTitle: 'ON TIME PRIVATE TRANSPORT',
       }}
     >
       <Tabs.Screen
@@ -40,6 +40,15 @@ export default function AdminLayout() {
           title: 'Viajes',
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="car" size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="stats"
+        options={{
+          title: 'Reportes',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="stats-chart" size={size} color={color} />
           ),
         }}
       />
@@ -73,6 +82,13 @@ export default function AdminLayout() {
         options={{
           href: null,
           headerTitle: 'Detalle del Viaje',
+        }}
+      />
+      <Tabs.Screen
+        name="trip/edit/[id]"
+        options={{
+          href: null,
+          headerTitle: 'Editar Viaje',
         }}
       />
     </Tabs>
