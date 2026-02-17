@@ -374,6 +374,75 @@ async def update_trip_status(trip_id: str, status_data: StatusUpdate, current_us
     updated_trip = await db.trips.find_one({"id": trip_id})
     return Trip(**updated_trip)
 
+# ============ DRIVER ADD STOP ============
+
+class AddStopRequest(BaseModel):
+    address: str
+
+@api_router.post("/trips/{trip_id}/add-stop", response_model=Trip)
+async def driver_add_stop(trip_id: str, stop_data: AddStopRequest, current_user: dict = Depends(get_current_user)):
+    """Allow driver to add a stop to their assigned trip"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    # Check access - driver must be assigned to this trip
+    if current_user["role"] != "admin" and trip.get("assigned_driver_id") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Only allow adding stops if trip is not completed or cancelled
+    if trip.get("status") in ["completed", "cancelled"]:
+        raise HTTPException(status_code=400, detail="Cannot add stops to completed or cancelled trips")
+    
+    # Get current stops
+    current_stops = trip.get("stops", [])
+    
+    # Add new stop with next order number
+    new_order = len(current_stops) + 1
+    new_stop = {"address": stop_data.address, "order": new_order, "added_by_driver": True}
+    current_stops.append(new_stop)
+    
+    # Update trip
+    await db.trips.update_one(
+        {"id": trip_id},
+        {"$set": {"stops": current_stops, "updated_at": datetime.utcnow()}}
+    )
+    
+    updated_trip = await db.trips.find_one({"id": trip_id})
+    return Trip(**updated_trip)
+
+@api_router.delete("/trips/{trip_id}/stops/{stop_order}", response_model=Trip)
+async def driver_remove_stop(trip_id: str, stop_order: int, current_user: dict = Depends(get_current_user)):
+    """Allow driver to remove a stop they added"""
+    trip = await db.trips.find_one({"id": trip_id})
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    
+    # Check access
+    if current_user["role"] != "admin" and trip.get("assigned_driver_id") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Only allow removing stops if trip is not completed or cancelled
+    if trip.get("status") in ["completed", "cancelled"]:
+        raise HTTPException(status_code=400, detail="Cannot modify completed or cancelled trips")
+    
+    # Get current stops and remove the specified one
+    current_stops = trip.get("stops", [])
+    new_stops = [s for s in current_stops if s.get("order") != stop_order]
+    
+    # Reorder remaining stops
+    for i, stop in enumerate(new_stops):
+        stop["order"] = i + 1
+    
+    # Update trip
+    await db.trips.update_one(
+        {"id": trip_id},
+        {"$set": {"stops": new_stops, "updated_at": datetime.utcnow()}}
+    )
+    
+    updated_trip = await db.trips.find_one({"id": trip_id})
+    return Trip(**updated_trip)
+
 @api_router.put("/trips/{trip_id}/gps-start", response_model=Trip)
 async def record_gps_start(trip_id: str, gps_data: GPSUpdate, current_user: dict = Depends(get_current_user)):
     """Record GPS location at trip start"""
