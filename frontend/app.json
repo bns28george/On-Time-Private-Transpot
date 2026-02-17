@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "RideShare Admin",
-    "slug": "rideshare-admin",
+    "name": "On Time Private Transport",
+    "slug": "on-time-private-transport",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "rideshare",
+    "scheme": "ontimept",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
