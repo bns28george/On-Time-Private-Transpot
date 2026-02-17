@@ -36,38 +36,14 @@ export default function AdminProfileScreen() {
     <View style={styles.container}>
       <View style={styles.profileHeader}>
         <View style={styles.avatar}>
-          <Ionicons name="person" size={48} color="#4facfe" />
+          <Ionicons name="person" size={48} color="#c9a227" />
         </View>
         <Text style={styles.name}>{user?.name}</Text>
         <Text style={styles.username}>@{user?.username}</Text>
         <View style={styles.roleBadge}>
-          <Ionicons name="shield-checkmark" size={16} color="#27ae60" />
+          <Ionicons name="shield-checkmark" size={16} color="#c9a227" />
           <Text style={styles.roleText}>Administrador</Text>
         </View>
-      </View>
-
-      <View style={styles.menuSection}>
-        <TouchableOpacity style={styles.menuItem}>
-          <View style={styles.menuIcon}>
-            <Ionicons name="stats-chart" size={22} color="#4facfe" />
-          </View>
-          <View style={styles.menuContent}>
-            <Text style={styles.menuTitle}>Estadísticas</Text>
-            <Text style={styles.menuSubtitle}>Ver resumen de viajes</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#888" />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.menuItem}>
-          <View style={styles.menuIcon}>
-            <Ionicons name="settings" size={22} color="#4facfe" />
-          </View>
-          <View style={styles.menuContent}>
-            <Text style={styles.menuTitle}>Configuración</Text>
-            <Text style={styles.menuSubtitle}>Ajustes de la app</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#888" />
-        </TouchableOpacity>
       </View>
 
       <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
@@ -81,7 +57,7 @@ export default function AdminProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#1a1a2e',
+    backgroundColor: '#000',
     padding: 24,
   },
   profileHeader: {
@@ -92,10 +68,12 @@ const styles = StyleSheet.create({
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: 'rgba(79, 172, 254, 0.1)',
+    backgroundColor: 'rgba(201, 162, 39, 0.1)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
+    borderWidth: 2,
+    borderColor: '#c9a227',
   },
   name: {
     color: '#fff',
@@ -110,50 +88,19 @@ const styles = StyleSheet.create({
   roleBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(39, 174, 96, 0.1)',
+    backgroundColor: 'rgba(201, 162, 39, 0.1)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
     marginTop: 12,
     gap: 6,
+    borderWidth: 1,
+    borderColor: '#c9a227',
   },
   roleText: {
-    color: '#27ae60',
+    color: '#c9a227',
     fontSize: 14,
     fontWeight: '600',
-  },
-  menuSection: {
-    marginTop: 32,
-  },
-  menuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#16213e',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  menuIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(79, 172, 254, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  menuContent: {
-    flex: 1,
-  },
-  menuTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  menuSubtitle: {
-    color: '#888',
-    fontSize: 13,
-    marginTop: 2,
   },
   logoutButton: {
     flexDirection: 'row',
@@ -164,6 +111,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginTop: 'auto',
     gap: 8,
+    borderWidth: 1,
+    borderColor: '#e74c3c',
   },
   logoutText: {
     color: '#e74c3c',
