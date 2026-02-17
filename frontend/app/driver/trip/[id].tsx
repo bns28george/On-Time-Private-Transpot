@@ -12,6 +12,7 @@ import {
   Modal,
   TextInput,
   KeyboardAvoidingView,
+  ActionSheetIOS,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -102,23 +103,83 @@ export default function DriverTripDetailScreen() {
     });
   };
 
-  const openInWaze = async (address: string) => {
-    const wazeUrl = `https://waze.com/ul?q=${encodeURIComponent(address)}&navigate=yes`;
-    try {
-      const canOpen = await Linking.canOpenURL(wazeUrl);
-      if (canOpen) {
-        await Linking.openURL(wazeUrl);
-      } else {
-        await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`);
-      }
-    } catch (error) {
-      await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`);
+  // Universal navigation function - lets user choose their preferred map app
+  const openNavigation = async (address: string) => {
+    const encodedAddress = encodeURIComponent(address);
+    
+    if (Platform.OS === 'ios') {
+      // On iOS, show action sheet with map options
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: ['Cancelar', 'Apple Maps', 'Google Maps', 'Waze'],
+          cancelButtonIndex: 0,
+          title: 'Selecciona tu app de navegación',
+        },
+        async (buttonIndex) => {
+          let url = '';
+          switch (buttonIndex) {
+            case 1: // Apple Maps
+              url = `http://maps.apple.com/?daddr=${encodedAddress}&dirflg=d`;
+              break;
+            case 2: // Google Maps
+              url = `comgooglemaps://?daddr=${encodedAddress}&directionsmode=driving`;
+              const canOpenGoogle = await Linking.canOpenURL(url);
+              if (!canOpenGoogle) {
+                url = `https://www.google.com/maps/dir/?api=1&destination=${encodedAddress}&travelmode=driving`;
+              }
+              break;
+            case 3: // Waze
+              url = `https://waze.com/ul?q=${encodedAddress}&navigate=yes`;
+              break;
+            default:
+              return;
+          }
+          if (url) {
+            await Linking.openURL(url);
+          }
+        }
+      );
+    } else {
+      // On Android, show Alert with options
+      Alert.alert(
+        'Selecciona tu app de navegación',
+        'Elige cómo quieres navegar a esta dirección',
+        [
+          {
+            text: 'Cancelar',
+            style: 'cancel',
+          },
+          {
+            text: 'Google Maps',
+            onPress: async () => {
+              const url = `https://www.google.com/maps/dir/?api=1&destination=${encodedAddress}&travelmode=driving`;
+              await Linking.openURL(url);
+            },
+          },
+          {
+            text: 'Waze',
+            onPress: async () => {
+              const url = `https://waze.com/ul?q=${encodedAddress}&navigate=yes`;
+              await Linking.openURL(url);
+            },
+          },
+          {
+            text: 'Otro Mapa',
+            onPress: async () => {
+              // Use geo: scheme which opens Android's map chooser
+              const url = `geo:0,0?q=${encodedAddress}`;
+              const canOpen = await Linking.canOpenURL(url);
+              if (canOpen) {
+                await Linking.openURL(url);
+              } else {
+                // Fallback to Google Maps web
+                await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodedAddress}`);
+              }
+            },
+          },
+        ]
+      );
     }
-  };
-
-  const openInGoogleMaps = async (address: string) => {
-    const googleUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
-    await Linking.openURL(googleUrl);
   };
 
   const getCurrentLocation = async (): Promise<{ latitude: number; longitude: number } | null> => {
@@ -367,6 +428,7 @@ export default function DriverTripDetailScreen() {
             )}
           </View>
 
+          {/* Pickup Address */}
           <View style={styles.addressCard}>
             <View style={styles.addressIcon}>
               <Ionicons name="location" size={24} color="#27ae60" />
@@ -375,65 +437,43 @@ export default function DriverTripDetailScreen() {
               <Text style={styles.addressLabel}>Recogida</Text>
               <Text style={styles.addressText}>{trip.pickup_address}</Text>
             </View>
-          </View>
-
-          <View style={styles.navigationButtons}>
             <TouchableOpacity
-              style={styles.navButton}
-              onPress={() => openInWaze(trip.pickup_address)}
+              style={styles.navigateButton}
+              onPress={() => openNavigation(trip.pickup_address)}
             >
-              <Ionicons name="navigate" size={18} color="#fff" />
-              <Text style={styles.navButtonText}>Waze</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.navButton, styles.googleButton]}
-              onPress={() => openInGoogleMaps(trip.pickup_address)}
-            >
-              <Ionicons name="map" size={18} color="#fff" />
-              <Text style={styles.navButtonText}>Google Maps</Text>
+              <Ionicons name="navigate" size={22} color="#fff" />
             </TouchableOpacity>
           </View>
 
+          {/* Stops */}
           {trip.stops.map((stop, index) => (
-            <React.Fragment key={index}>
-              <View style={styles.addressCard}>
-                <View style={styles.addressIcon}>
-                  <Ionicons name="ellipse" size={16} color="#f39c12" />
-                </View>
-                <View style={styles.addressContent}>
-                  <View style={styles.stopHeader}>
-                    <Text style={styles.addressLabel}>
-                      Parada {stop.order}
-                      {stop.added_by_driver && (
-                        <Text style={styles.addedByDriver}> (Agregada)</Text>
-                      )}
-                    </Text>
-                    {canAddStops && (
-                      <TouchableOpacity onPress={() => removeStop(stop.order)}>
-                        <Ionicons name="trash-outline" size={18} color="#e74c3c" />
-                      </TouchableOpacity>
+            <View key={index} style={styles.addressCard}>
+              <View style={styles.addressIcon}>
+                <Ionicons name="ellipse" size={16} color="#f39c12" />
+              </View>
+              <View style={styles.addressContent}>
+                <View style={styles.stopHeader}>
+                  <Text style={styles.addressLabel}>
+                    Parada {stop.order}
+                    {stop.added_by_driver && (
+                      <Text style={styles.addedByDriver}> (Agregada)</Text>
                     )}
-                  </View>
-                  <Text style={styles.addressText}>{stop.address}</Text>
+                  </Text>
+                  {canAddStops && (
+                    <TouchableOpacity onPress={() => removeStop(stop.order)}>
+                      <Ionicons name="trash-outline" size={18} color="#e74c3c" />
+                    </TouchableOpacity>
+                  )}
                 </View>
+                <Text style={styles.addressText}>{stop.address}</Text>
               </View>
-              <View style={styles.navigationButtons}>
-                <TouchableOpacity
-                  style={styles.navButton}
-                  onPress={() => openInWaze(stop.address)}
-                >
-                  <Ionicons name="navigate" size={18} color="#fff" />
-                  <Text style={styles.navButtonText}>Waze</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.navButton, styles.googleButton]}
-                  onPress={() => openInGoogleMaps(stop.address)}
-                >
-                  <Ionicons name="map" size={18} color="#fff" />
-                  <Text style={styles.navButtonText}>Google Maps</Text>
-                </TouchableOpacity>
-              </View>
-            </React.Fragment>
+              <TouchableOpacity
+                style={styles.navigateButton}
+                onPress={() => openNavigation(stop.address)}
+              >
+                <Ionicons name="navigate" size={22} color="#fff" />
+              </TouchableOpacity>
+            </View>
           ))}
 
           {/* Add Stop Button */}
@@ -447,6 +487,7 @@ export default function DriverTripDetailScreen() {
             </TouchableOpacity>
           )}
 
+          {/* Dropoff Address */}
           <View style={styles.addressCard}>
             <View style={styles.addressIcon}>
               <Ionicons name="flag" size={24} color="#e74c3c" />
@@ -455,22 +496,11 @@ export default function DriverTripDetailScreen() {
               <Text style={styles.addressLabel}>Destino Final</Text>
               <Text style={styles.addressText}>{trip.dropoff_address}</Text>
             </View>
-          </View>
-
-          <View style={styles.navigationButtons}>
             <TouchableOpacity
-              style={styles.navButton}
-              onPress={() => openInWaze(trip.dropoff_address)}
+              style={styles.navigateButton}
+              onPress={() => openNavigation(trip.dropoff_address)}
             >
-              <Ionicons name="navigate" size={18} color="#fff" />
-              <Text style={styles.navButtonText}>Waze</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.navButton, styles.googleButton]}
-              onPress={() => openInGoogleMaps(trip.dropoff_address)}
-            >
-              <Ionicons name="map" size={18} color="#fff" />
-              <Text style={styles.navButtonText}>Google Maps</Text>
+              <Ionicons name="navigate" size={22} color="#fff" />
             </TouchableOpacity>
           </View>
         </View>
@@ -702,7 +732,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1a1a1a',
     borderRadius: 12,
     padding: 16,
-    marginBottom: 8,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: '#333',
   },
@@ -715,6 +745,7 @@ const styles = StyleSheet.create({
   addressContent: {
     flex: 1,
     marginLeft: 8,
+    marginRight: 12,
   },
   stopHeader: {
     flexDirection: 'row',
@@ -734,28 +765,13 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 15,
   },
-  navigationButtons: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
-    paddingLeft: 48,
-  },
-  navButton: {
-    flexDirection: 'row',
+  navigateButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#c9a227',
+    justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#33ccff',
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    gap: 6,
-  },
-  googleButton: {
-    backgroundColor: '#4285f4',
-  },
-  navButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '500',
   },
   addStopButton: {
     flexDirection: 'row',
@@ -764,7 +780,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(201, 162, 39, 0.1)',
     borderRadius: 12,
     padding: 16,
-    marginVertical: 12,
+    marginVertical: 8,
     borderWidth: 1,
     borderColor: '#c9a227',
     borderStyle: 'dashed',
